@@ -2,21 +2,20 @@
 
 The invoice's "Kraftpris" is the spot price incl. VAT (not the surcharge) weighted by the hourly
 consumption: the sum of (kWh in the hour x spot price of the hour) divided by the sum of kWh.
-Norgespris is then that price minus 0.50. This module computes the same from Amperium's hourly
+Norgespris is then that price minus the rate of the year (see ``rates``). This module computes the same from Amperium's hourly
 prices and hourly consumption. No Home Assistant is needed, so it can be tested on its own.
 """
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping
 from typing import Any
 
 from .charges import NORGESPRIS_CAP_KWH, cap_shares
 from .derived import _parse_iso, complete_hours, vat_with_fixed_price
+from .rates import REGULATION_RATES, Month, month_of
 
 MAX_LISTED_HOURS = 48
-# What Norgespris costs per kWh incl. VAT; the compensation of an hour is kWh x (spot incl. VAT - this).
-# It is negative in an hour where the spot price is lower (Amperium's own hourly figures do that too).
-NORGESPRIS_KR_KWH = 0.50
 # A Norgespris rebuilt from the prices that is further from Amperium's than this (kr, or this share
 # of Amperium's amount, whichever is larger) is not trusted: then the rate or the rules are not the
 # ones assumed. A margin that was chosen, not measured; the real difference seen so far is 0.34 kr.
@@ -41,6 +40,11 @@ def price_index(prices: list[dict[str, Any]]) -> dict[dt.datetime, dict[str, flo
             "surcharge": float(surcharge) if isinstance(surcharge, (int, float)) else 0.0,
         }
     return index
+
+
+def spot_incl_vat(prices: list[dict[str, Any]] | None) -> dict[dt.datetime, float]:
+    """The spot price incl. VAT of each hour that has one."""
+    return {hour: p["spot"] * (1 + p["vat"] / 100) for hour, p in price_index(prices or []).items()}
 
 
 def weighted_spot(
@@ -196,12 +200,15 @@ def norgespris_from_prices(
     now: dt.datetime,
     tz: dt.tzinfo,
     cap_kwh: float = NORGESPRIS_CAP_KWH,
+    rates: Mapping[Month, float] | None = None,
 ) -> tuple[float, float] | None:
     """The Norgespris compensation of [start, end) rebuilt from the prices, or None.
 
     Returns ``(compensation in kr, kWh under the month's ceiling)``. Each hour counts
-    kWh x its share under the ceiling x (spot incl. VAT - 0.50), the first ``cap_kwh`` of each
-    local month in the order the hours came. ``energy`` must hold the consumption from the 1st of
+    kWh x its share under the ceiling x (spot incl. VAT - the rate of the hour's local month), the
+    first ``cap_kwh`` of each local month in the order the hours came. It is negative in an hour
+    where the spot price is under the rate (Amperium's own hourly figures do that too). ``rates``
+    is the rate of each month (without it: the regulation's); a month without one gives None. ``energy`` must hold the consumption from the 1st of
     each month the period touches. Like ``kraft_from_prices`` it needs every hour of the period to
     have consumption and a price, so nothing is made up. Whether to trust it against Amperium's own
     figure is ``trusted_norgespris``.
@@ -211,16 +218,17 @@ def norgespris_from_prices(
     avg = weighted_spot(energy, prices, start, end, now)
     if avg["kwh"] <= 0 or avg["timer"] != expected_hours(start, end, now):
         return None
-    index = price_index(prices)
+    spot_incl = spot_incl_vat(prices)
     krone = under = 0.0
     for hour, (frac, kwh) in cap_shares(energy, now, tz, cap_kwh).items():
         if not start <= hour < end:
             continue
-        price = index.get(hour)
-        if price is None:
+        month = month_of(hour, tz)
+        rate = REGULATION_RATES.get(month[0]) if rates is None else rates.get(month)
+        price = spot_incl.get(hour)
+        if price is None or rate is None:
             return None
-        spot_incl = price["spot"] * (1 + price["vat"] / 100)
-        krone += kwh * frac * (spot_incl - NORGESPRIS_KR_KWH)
+        krone += kwh * frac * (price - rate)
         under += kwh * frac
     return krone, under
 

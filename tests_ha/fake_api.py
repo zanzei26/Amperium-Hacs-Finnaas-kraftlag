@@ -13,8 +13,10 @@ import datetime as dt
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 UTC = dt.timezone.utc
+OSLO = ZoneInfo("Europe/Oslo")
 SITE_ID = 7001
 SITE_NAME = "Testveien 1"
 PHONE = "+4790000000"
@@ -87,8 +89,14 @@ class FakeAmperium:
         self.oct_fixed = 25.0
         # Norgespris per kWh, and where Amperium cuts one request short: it stops adding
         # compensation after about this many kWh counted from the start of the request (None = never).
-        # None: the hour's own compensation (spot incl. VAT - 0.50), so the figures agree with the prices.
+        # None: the hour's own compensation (spot incl. VAT - the year's rate), so the figures agree with the prices.
         self.oct_comp_per_kwh: float | None = None
+        # The Norgespris rate Amperium works its compensation out with, by the hour's local year.
+        self.rate_by_year: dict[int, float] = {2026: 0.50, 2027: 0.5625}
+        # What Elhub's page says, and how many times it has been read.
+        self.elhub_rates: dict[int, float] = {}
+        self.elhub_reads = 0
+        self.elhub_error: Exception | None = None
         self.amperium_cut_kwh: float | None = 4000.0
         # Answer 500 to a charges request shorter than 30 hours (the pieces of a long month).
         self.fail_short_charge_windows = False
@@ -260,7 +268,8 @@ class FakeAmperium:
             if self.amperium_cut_kwh is not None:
                 share = min(1.0, max(0.0, (self.amperium_cut_kwh - counted) / self.oct_hourly_kwh))
                 counted += self.oct_hourly_kwh
-            rate = spot_incl(h) - 0.50 if self.oct_comp_per_kwh is None else self.oct_comp_per_kwh
+            rate = (spot_incl(h) - self.rate_by_year[h.astimezone(OSLO).year]
+                    if self.oct_comp_per_kwh is None else self.oct_comp_per_kwh)
             rows.append(
                 {"from": iso(h), "to": iso(h + dt.timedelta(hours=1)),
                  "importedEnergyAmount": self.oct_amount(h),

@@ -268,6 +268,9 @@
       },
       "spot_avg_last_month": {
         "name": "Spotsnitt forrige måned"
+      },
+      "norgespris_rate": {
+        "name": "Norgespris-sats"
       }
     },
     "binary_sensor": {
@@ -310,6 +313,10 @@
     "login_expiring": {
       "title": "Amperium-innloggingen går snart ut",
       "description": "Amperium-innloggingen din går ut om ca. {days} dager. Logg inn på nytt med engangskode før da: åpne «Konfigurer på nytt» på integrasjonen under Innstillinger → Enheter og tjenester → Amperium."
+    },
+    "norgespris_rate": {
+      "title": "Amperium regner med en annen Norgespris-sats",
+      "description": "Norgespris i {year} er {rate} kr/kWh inkl. mva, men Amperiums tall er regnet med {amperium} kr/kWh. Sensorene viser Amperiums tall så lenge dette varer, så Norgespris og Totalt kan avvike fra fakturaen. Varselet forsvinner av seg selv når satsene er like."
     }
   },
   "services": {

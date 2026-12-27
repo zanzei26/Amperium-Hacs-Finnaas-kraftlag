@@ -9,6 +9,7 @@ so it can be tested with a fake client.
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping
 from typing import Any
 
 from .api import AmperiumAuthError, AmperiumClient, AmperiumError
@@ -18,10 +19,12 @@ from .charges import (
     async_uncapped_hourly_charges,
 )
 from .derived import summarise_period
+from .rates import amperium_disagrees, amperium_rates, months_between, resolve_rate
 from .spot import (
     kraft_from_prices,
     norgespris_from_prices,
     period_price_fields,
+    spot_incl_vat,
     trusted_norgespris,
 )
 
@@ -34,8 +37,11 @@ async def async_period_summary(
     tz: dt.tzinfo,
     scheme: str | None = None,
     now: dt.datetime | None = None,
+    elhub: Mapping[int, float] | None = None,
 ) -> dict[str, Any]:
     """Fetch hourly consumption and charges for [start, end) and summarise them.
+
+    ``elhub`` is the Norgespris rates Elhub states, when they are known (see ``rates``).
 
     Raises AmperiumError (or AmperiumAuthError) if Amperium refuses a request.
     """
@@ -66,8 +72,15 @@ async def async_period_summary(
     # The same for the Norgespris compensation: Amperium's hourly figures leave out the hours around
     # the autumn clock change, which the prices do not. The ceiling counts from the 1st of the month.
     np_amperium = result.get("norgespris_compensation")
-    np_rebuilt = norgespris_from_prices(before + energy, prices, start, end, now, tz)
-    np_use = np_rebuilt if trusted_norgespris(np_amperium, np_rebuilt) else None
+    from_amperium = amperium_rates(hourly, spot_incl_vat(prices), tz)
+    resolved = {
+        month: resolve_rate(month[0], elhub, from_amperium.get(month))
+        for month in months_between(start, end, tz)
+    }
+    rates = {month: r["sats"] for month, r in resolved.items() if r["sats"] is not None}
+    np_rebuilt = norgespris_from_prices(before + energy, prices, start, end, now, tz, rates=rates)
+    other_rate = any(amperium_disagrees(r) for r in resolved.values())
+    np_use = np_rebuilt if not other_rate and trusted_norgespris(np_amperium, np_rebuilt) else None
     np_diff = None if np_rebuilt is None or np_amperium is None else np_amperium - np_rebuilt[0]
     if rebuilt is not None or np_use is not None:
         result = summarise_period(
@@ -85,6 +98,13 @@ async def async_period_summary(
             warnings.append("norgespris_avviker_fra_priser")      # too far apart: Amperium's is kept
         elif abs(np_diff) > 1.0:
             warnings.append("norgespris_fra_priser_brukt")
+    if other_rate:
+        warnings.append("norgespris_sats_avviker_hos_amperium")
+    # One rate for the whole period, or None: with two (over New Year) one number would be wrong.
+    used = {r["sats"] for r in resolved.values()}
+    if len(used) > 1:
+        warnings.append("norgespris_sats_skifter_i_perioden")
+    fields["norgespris_sats"] = used.pop() if len(used) == 1 else None
     result.update(fields)
     result["warnings"] = [*result["warnings"], *warnings]
     result["scheme"] = scheme

@@ -32,6 +32,8 @@ CONF_REFRESH_EXPIRES = "refresh_expires_at"
 # Ask for a new login this many days before the refresh token expires.
 REAUTH_WARN_DAYS = 30
 ISSUE_LOGIN_EXPIRING = "login_expiring"
+# ... and this one while Amperium works out Norgespris with another rate than the one that applies.
+ISSUE_NORGESPRIS_RATE = "norgespris_rate"
 CONF_SITE_ID = "site_id"
 CONF_SITE_NAME = "site_name"
 
@@ -95,6 +97,10 @@ EXTENDED_SCAN_INTERVAL = 3600
 # New consumption data from Amperium (``updated`` changed) makes the hourly read run sooner, but not
 # more often than this (seconds).
 EXTENDED_MIN_INTERVAL = 600
+# How often (seconds) Elhub's page is read for the Norgespris rate: the rate changes once a year.
+# After a failed read it is tried again the next day.
+ELHUB_INTERVAL = 7 * 24 * 3600
+ELHUB_RETRY_INTERVAL = 24 * 3600
 
 # Default request timeout (seconds)
 REQUEST_TIMEOUT = 30

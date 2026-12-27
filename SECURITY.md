@@ -15,7 +15,10 @@ Det er bare den siste utgivelsen som får rettelser.
 - **Hvem den snakker med:** `api.amperium.cloud` (HTTPS). Har du valgt «Jeg har en Dobbe-modul», kobler
   den også til meldingskøen (RabbitMQ) som Amperium oppgir i svaret. Tilkoblingen bruker TLS når Amperium
   sier det, med Home Assistants vanlige sertifikatkontroll. Sier Amperium at TLS ikke skal brukes, brukes
-  det ikke. Den sender ingenting til andre, og har ingen telemetri.
+  det ikke. Har du Norgespris, leser den fra 0.18.0 også den åpne siden
+  `https://elhub.no/stromkunde/norgespris` ved oppstart og så én gang i uken (neste dag hvis lesingen
+  svikter), for å finne satsen. Forespørselen inneholder ingenting om deg, men Elhub ser IP-adressen din,
+  som når du åpner siden i nettleseren. Den sender ingenting til andre, og har ingen telemetri.
 - **Hva som lagres:** telefonnummeret, tilgangstokenet og fornyelsestokenet ligger i oppføringen i
   Home Assistants lagring (`.storage/core.config_entries`). Det er ikke kryptert, slik som hos andre
   integrasjoner. Den som kan lese lagringen eller en sikkerhetskopi kan logge inn hos Amperium som deg,

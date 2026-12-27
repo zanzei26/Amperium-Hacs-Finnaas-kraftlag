@@ -655,7 +655,7 @@ SENSORS: tuple[AmperiumSensorDescription, ...] = (
         value_fn=lambda d: _round(d.get("price_avg_consumer"), 4),
     ),
     # The consumption-weighted spot price of the month, incl. VAT and without the surcharge: the
-    # invoice's "Kraftpris". Norgespris is this minus 0.50. The hourly prices are weighted by the
+    # invoice's "Kraftpris". Norgespris is this minus the year's rate. The hourly prices are weighted by the
     # hourly consumption.
     AmperiumSensorDescription(
         key="spot_avg_month",
@@ -674,6 +674,16 @@ SENSORS: tuple[AmperiumSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=4,
         value_fn=lambda d: _round((d.get("spot_avg_last_month") or {}).get("spotsnitt"), 4),
+    ),
+    # What a kWh costs on Norgespris this year, incl. VAT (see rates.py for where it comes from).
+    AmperiumSensorDescription(
+        key="norgespris_rate",
+        translation_key="norgespris_rate",
+        native_unit_of_measurement="kr/kWh",
+        icon="mdi:scale-balance",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=4,
+        value_fn=lambda d: _round((d.get("norgespris_rate") or {}).get("sats"), 4),
     ),
 )
 
@@ -1017,6 +1027,9 @@ class AmperiumSensor(CoordinatorEntity[AmperiumCoordinator], SensorEntity):
             return _spot_attributes(data.get("spot_avg_month"))
         if key == "spot_avg_last_month":
             return _spot_attributes(data.get("spot_avg_last_month"))
+        if key == "norgespris_rate":
+            found = data.get("norgespris_rate") or {}
+            return {k: found.get(k) for k in ("aar", "kilde", "enige", "forskrift", "elhub", "amperium")}
         if key in ("norgespris_month", "norgespris_last_month"):
             suffix = key.removeprefix("norgespris_")
             attrs = dict(_cap_attributes(data.get(f"cap_detail_{suffix}")) or {})

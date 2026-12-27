@@ -26,6 +26,16 @@ async def _home_assistant(recorder_mock, enable_custom_integrations, hass, freez
     await hass.config.async_set_time_zone("Europe/Oslo")
 
 
+@pytest.fixture(autouse=True)
+def _no_elhub():
+    """No test asks the real Elhub; ``api`` puts the fake's answer in instead."""
+    async def nothing(session):
+        return {}
+
+    with patch("custom_components.amperium.coordinator.async_fetch_elhub", nothing):
+        yield
+
+
 @pytest.fixture
 def api() -> FakeAmperium:
     """The fake Amperium API. Every HTTP call the client makes is answered by it."""
@@ -34,5 +44,14 @@ def api() -> FakeAmperium:
     async def request(self, method, path, **kwargs):
         return await fake.request(self, method, path, **kwargs)
 
-    with patch.object(AmperiumClient, "_request", request):
+    async def elhub(session):
+        fake.elhub_reads += 1
+        if fake.elhub_error is not None:
+            raise fake.elhub_error
+        return dict(fake.elhub_rates)
+
+    with (
+        patch.object(AmperiumClient, "_request", request),
+        patch("custom_components.amperium.coordinator.async_fetch_elhub", elhub),
+    ):
         yield fake
