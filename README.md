@@ -41,6 +41,7 @@ Sensorer per anlegg:
 | «Laveste børspris i dag», «Høyeste børspris i dag», «Børspris snitt i dag» (kr/kWh) | Timeprisene i dag **uten påslag og mva** (børsprisen). Timen og prisen inkl. påslag og mva (`consumer`) ligger som attributter, og `grunnlag` sier hva tallet er. Fra 0.16.0 heter de «børspris» i stedet for «spotpris»; en eksisterende installasjon beholder entitets-ID-ene `…laveste_spotpris_i_dag`, `…hoyeste_spotpris_i_dag` og `…spotpris_snitt_i_dag`, en ny installasjon får `…borspris…` |
 | «Laveste strømpris i dag inkl. påslag og mva», «Høyeste strømpris i dag inkl. påslag og mva», «Strømpris snitt i dag inkl. påslag og mva» (kr/kWh) | Fra 0.16.0. Det du betaler per kWh: (spot + påslag) × (1 + mva%), med laveste, høyeste og snittet av dagens timer. Børsprisen og timen ligger som attributter (`borspris`, `hour`). Nye sensorer; de gamle er ikke endret |
 | «Spotsnitt denne måneden» / «Spotsnitt forrige måned» (kr/kWh) | Fra 0.16.0. Timeprisene vektet med forbruket i hver time: spot **inkl. mva og uten påslag**, som fakturaens «Kraftpris» per kWh. Se «Spotsnitt» under «Strømregnskap». Entitets-ID-ene blir `…spotsnitt_denne_maneden` og `…spotsnitt_forrige_maned` |
+| «Norgespris-sats» (kr/kWh inkl. mva) | Fra 0.18.0. Hva en kWh koster på Norgespris i år. Integrasjonen finner satsen selv, se «Norgespris-satsen» under «Strømregnskap». Entitets-ID-en blir `…norgespris_sats` |
 | `sensor.*_forbruk_i_gar` | Forbruk i går (kWh), summert fra timedata i lokal tid |
 | `sensor.*_forbruk_siste_time` | Forbruk siste hele time (kWh) |
 | `sensor.*_forbruk_forrige_maned` | Forbruk forrige måned (kWh) |
@@ -230,9 +231,19 @@ data:
 
 **Attributter på «Norgespris denne måneden» og «Norgespris forrige måned» (fra 0.16.0):** `norgespris_kwh` er forbruket under taket (de første 5 000 kWh i måneden, kronologisk), `over_tak_kwh` er forbruket over det, og `spotsnitt_over_tak` er den vektede prisen per kWh på det som er over taket, **inkl. påslag og mva** (det en kWh over taket koster før støtte, uten Norgespris). `spotsnitt_over_tak_uten_paslag` er det samme uten påslag, og `over_tak_uten_pris_kwh` er den delen av forbruket over taket som ligger i timer uten pris (de er ikke med i prisen). Er forbruket under taket, er `over_tak_kwh` 0 og prisene tomme. Merk at `norgespris_kwh` på sensoren er regnet fra forbruket og taket, mens feltet `norgespris_kwh` i `hent_periode` er det Amperium oppgir etter taket (se over); for en hel måned der alle timer har kostnadsrader bør de være like (de er det i de automatiske testene), og avviker de, mangler Amperium kompensasjon for noen timer; sjekk `norgespris_kwh_below_consumption`. Ikke sett i en ekte Home Assistant ennå.
 
-**Norgespris fra timeprisene (fra 0.16.3).** Amperiums timetall mangler timene rundt klokkeskiftet i oktober (første 02–03-time har ingen kostnadsrad, og kompensasjonen for den andre kommer ikke med i månedstallet). Derfor bygges Norgespris nå fra timeprisene når alle timer har forbruk og pris: hver time gir kWh × andelen under taket × (spot inkl. mva − 0,50), og en time med spotpris under 0,50 gir et negativt bidrag, slik Amperiums egne timetall også gjør. Taket på 5 000 kWh telles som før, kronologisk fra den 1. i måneden, med timen som krysser taket forholdsmessig. Prisbygget Norgespris brukes bare hvis den er nær Amperiums egen (innen det største av 5 kr og 1 %); ellers beholdes Amperiums tall og `hent_periode` varsler med `norgespris_avviker_fra_priser`. Amperiums eget tall ligger i attributtet `fra_amperium` og i feltet `norgespris_compensation_amperium`, og `kilde` / `norgespris_kilde` sier hva som er brukt. Dette gjelder husholdning med Norgespris 0,50 kr/kWh inkl. mva; fritidsbolig (tak 1 000 kWh) og andre satser er ikke støttet.
+**Norgespris fra timeprisene (fra 0.16.3).** Amperiums timetall mangler timene rundt klokkeskiftet i oktober (første 02–03-time har ingen kostnadsrad, og kompensasjonen for den andre kommer ikke med i månedstallet). Derfor bygges Norgespris nå fra timeprisene når alle timer har forbruk og pris: hver time gir kWh × andelen under taket × (spot inkl. mva − årets sats), og en time med spotpris under satsen gir et negativt bidrag, slik Amperiums egne timetall også gjør. Taket på 5 000 kWh telles som før, kronologisk fra den 1. i måneden, med timen som krysser taket forholdsmessig. Prisbygget Norgespris brukes bare hvis den er nær Amperiums egen (innen det største av 5 kr og 1 %); ellers beholdes Amperiums tall og `hent_periode` varsler med `norgespris_avviker_fra_priser`. Amperiums eget tall ligger i attributtet `fra_amperium` og i feltet `norgespris_compensation_amperium`, og `kilde` / `norgespris_kilde` sier hva som er brukt. Dette gjelder husholdning med Norgespris 0,50 kr/kWh inkl. mva; fritidsbolig (tak 1 000 kWh) og andre satser er ikke støttet.
 
-Regneeksempel (oppdiktede tall): en måned på 5 600 kWh med spot 1,80 kr/kWh inkl. mva, påslag 0,049 og fast månedspris 25 kr. Kraft = 5 600 × (1,80 + 0,049) + 25 = 10 379,40. Norgespris = 5 000 × (1,80 − 0,50) = 6 500,00; de siste 600 kWh får ingen. Kraft − Norgespris = 3 879,40, eller 0,6927 kr/kWh. Kontroll: 5 000 × 0,549 + 600 × 1,849 + 25 = 3 879,40. I virkeligheten har de siste 600 kWh sin egen snittpris (`spotsnitt_over_tak`).
+**Norgespris-satsen (fra 0.18.0).** Satsen settes i forskrift, normalt for ett kalenderår om gangen: 50 øre/kWh inkl. mva til og med 31. desember 2026, og 56,25 øre (45 øre uten mva) i 2027 ([FOR-2025-09-08-1790 § 10](https://lovdata.no/dokument/SF/forskrift/2025-09-08-1790), endret ved [FOR-2026-12-15-2868](https://lovdata.no/dokument/SF/forskrift/2026-12-15-2868)). Før 0.18.0 sto 0,50 fast i koden. Nå finner integrasjonen satsen fra tre steder og sammenligner dem:
+
+| `kilde` | Hvor satsen kommer fra |
+| --- | --- |
+| `forskrift` | Satsene som er vedtatt, lagt inn i koden |
+| `elhub` | [Elhubs side om Norgespris](https://elhub.no/stromkunde/norgespris). Elhub tar imot bestillingene. Siden leses ved oppstart og én gang i uken, og bare hvis du har valgt Norgespris. Slik kan satsen for et nytt år komme uten en ny versjon |
+| `amperium` | Satsen Amperium selv har brukt, regnet ut av timetallene: spot inkl. mva − kompensasjon per kWh. Krever minst 6 timer i måneden som er enige |
+
+To kilder som er enige, går foran én som ikke er det. Er ingen enige, brukes den første i tabellen som har en sats. «Norgespris-sats» viser satsen, med `kilde`, `enige` og hva hver kilde sier som attributter. Hver måned får sin egen sats, så desember regnes med den gamle og januar med den nye. Har Amperium brukt en annen sats enn den som gjelder, **beholdes Amperiums tall**, `hent_periode` varsler med `norgespris_sats_avviker_hos_amperium`, og et varsel kommer under Reparasjoner til satsene er like. I `hent_periode` er `norgespris_sats` satsen for perioden. Den er tom når perioden har to satser (over et årsskifte), og da står `norgespris_sats_skifter_i_perioden` i `warnings`. Er Elhub nede eller teksten skrevet om, brukes de to andre.
+
+Regneeksempel (oppdiktede tall, satsen for 2026): en måned på 5 600 kWh med spot 1,80 kr/kWh inkl. mva, påslag 0,049 og fast månedspris 25 kr. Kraft = 5 600 × (1,80 + 0,049) + 25 = 10 379,40. Norgespris = 5 000 × (1,80 − 0,50) = 6 500,00; de siste 600 kWh får ingen. Kraft − Norgespris = 3 879,40, eller 0,6927 kr/kWh. Kontroll: 5 000 × 0,549 + 600 × 1,849 + 25 = 3 879,40. I virkeligheten har de siste 600 kWh sin egen snittpris (`spotsnitt_over_tak`).
 
 **Amperium kjenner ikke taket på 5 000 kWh.** Det er målt i én installasjon: en lang forespørsel (over cirka 4 000 kWh fra starten) stopper ved cirka 4 000 kWh, og en kort forespørsel stopper aldri, heller ikke når måneden er over 5 000 kWh. Timetallene har altså ingen tak på 5 000, så det er integrasjonen som legger det på.
 
@@ -254,7 +265,7 @@ Alle sensorene som regnes fra øyeblikksbildet har attributtet `til` (fra 0.17.1
 
 ### Spotsnitt (fra 0.16.0)
 
-«Spotsnitt denne måneden» og «Spotsnitt forrige måned» (kr/kWh) er **timeprisene vektet med forbruket i hver time**: summen av (kWh i timen × spotpris i timen) delt på summen av kWh. Det er det samme som fakturaens «Kraftpris» delt på kWh. Det gjør dem nyttige for å regne ut hva en kWh over Norgespris-taket koster, og for å sammenligne mot Norgespris (som er spotsnittet minus 0,50 kr/kWh).
+«Spotsnitt denne måneden» og «Spotsnitt forrige måned» (kr/kWh) er **timeprisene vektet med forbruket i hver time**: summen av (kWh i timen × spotpris i timen) delt på summen av kWh. Det er det samme som fakturaens «Kraftpris» delt på kWh. Det gjør dem nyttige for å regne ut hva en kWh over Norgespris-taket koster, og for å sammenligne mot Norgespris (som er spotsnittet minus årets Norgespris-sats).
 
 **Grunnlaget er spotpris inkl. mva og uten påslag.** Fakturaens «Kraftpris» er spotprisen med mva, og påslaget («Spot påslag») er en egen linje. Spotsnittet er derfor *ikke* det du betaler per kWh for strømmen; legg til påslaget for det. Attributtene gir alle variantene:
 
@@ -374,7 +385,7 @@ Polling hvert 15. minutt (HAN-måleren oppdateres time for time). Kraft, Nettlei
 
 ## Sikkerhet
 
-Hva integrasjonen lagrer, hvor den kobler til, og hvordan du melder en sårbarhet står i [SECURITY.md](SECURITY.md). Kort: telefonnummer og tokens ligger i Home Assistants lagring (ikke kryptert, som hos andre integrasjoner), og ingenting sendes til andre enn Amperium.
+Hva integrasjonen lagrer, hvor den kobler til, og hvordan du melder en sårbarhet står i [SECURITY.md](SECURITY.md). Kort: telefonnummer og tokens ligger i Home Assistants lagring (ikke kryptert, som hos andre integrasjoner), og ingenting om deg sendes til andre enn Amperium. Har du Norgespris, leses satsen fra Elhubs åpne nettside (fra 0.18.0).
 
 ## Ansvarsfraskrivelse
 
@@ -395,7 +406,7 @@ MIT – se [LICENSE](LICENSE).
 
 Det er to sett med tester:
 
-**Uten Home Assistant (`tests/`).** De rene beregningene og logikken (`derived.py`, `hourpower.py`, `api.py`, `amqp_feed.py`, `period.py`, `charges.py`, `spot.py`), og kontrolltester mot Amperiums API-beskrivelse.
+**Uten Home Assistant (`tests/`).** De rene beregningene og logikken (`derived.py`, `hourpower.py`, `api.py`, `amqp_feed.py`, `period.py`, `charges.py`, `spot.py`, `rates.py`), og kontrolltester mot Amperiums API-beskrivelse.
 
 ```
 pip install -r requirements-dev.txt   # pytest, pytest-cov, aiohttp og ruff, med låste versjoner

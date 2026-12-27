@@ -28,12 +28,16 @@ from .const import (
     DEFAULT_DAY_START,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    ELHUB_INTERVAL,
+    ELHUB_RETRY_INTERVAL,
     EXTENDED_MIN_INTERVAL,
     EXTENDED_SCAN_INTERVAL,
     ISSUE_LOGIN_EXPIRING,
+    ISSUE_NORGESPRIS_RATE,
     MISSING_HOURS_GRACE,
     MISSING_HOURS_LISTED,
     REAUTH_WARN_DAYS,
+    SCHEME_NORGESPRIS,
 )
 from .derived import (
     capacity_peaks,
@@ -47,10 +51,12 @@ from .derived import (
     summarise_energy,
     summarise_grid,
 )
+from .rates import amperium_disagrees, amperium_rates, async_fetch_elhub, month_of, resolve_rate
 from .spot import (
     cap_split,
     kraft_from_prices,
     norgespris_from_prices,
+    spot_incl_vat,
     trusted_norgespris,
     weighted_spot,
 )
@@ -94,6 +100,9 @@ class AmperiumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             refresh_expires_at=entry.data.get(CONF_REFRESH_EXPIRES),
         )
         self._expiry_warned = False
+        # The Norgespris rates Elhub states ({year: kr/kWh}), and when to read its page next.
+        self.elhub_rates: dict[int, float] = {}
+        self._elhub_next: datetime | None = None
         # The live feed (when the option is on); set by the sensor platform, used by the
         # service amperium.koble_til_live.
         self.live_feed: Any = None
@@ -173,6 +182,41 @@ class AmperiumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._check_login_expiry()
 
         return data
+
+    async def _async_update_elhub_rates(self, now: datetime) -> None:
+        """Read the Norgespris rate from Elhub's page once a week; the last good answer is kept."""
+        if self.entry.options.get(CONF_SCHEME) != SCHEME_NORGESPRIS:
+            return
+        if self._elhub_next is not None and now < self._elhub_next:
+            return
+        try:
+            rates = await async_fetch_elhub(async_get_clientsession(self.hass))
+        except Exception:  # Elhub is only a check; it must never stop the user's own figures
+            _LOGGER.warning("Could not read the Norgespris rate from Elhub", exc_info=True)
+            rates = {}
+        self._elhub_next = now + timedelta(seconds=ELHUB_INTERVAL if rates else ELHUB_RETRY_INTERVAL)
+        if rates:
+            self.elhub_rates = rates
+
+    def _check_norgespris_rate(self, resolved: dict[str, Any]) -> None:
+        """A repair notice while Amperium uses another Norgespris rate than the one that applies."""
+        issue_id = f"{ISSUE_NORGESPRIS_RATE}_{self.entry.entry_id}"
+        if self.entry.options.get(CONF_SCHEME) != SCHEME_NORGESPRIS or not amperium_disagrees(resolved):
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_NORGESPRIS_RATE,
+            translation_placeholders={
+                "year": str(resolved["aar"]),
+                "rate": f"{resolved['sats']:.4f}",
+                "amperium": f"{resolved['amperium']:.4f}",
+            },
+        )
 
     async def async_refresh_han_status(self, _now: datetime | None = None) -> None:
         """Read the HAN module's status between the main polls.
@@ -439,6 +483,18 @@ class AmperiumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # The Norgespris compensation of a month is rebuilt from the prices in the same way: Amperium's
         # hourly figures leave out the hours around a clock change. It is only used when it is close to
         # Amperium's own (see spot.trusted_norgespris) and every hour has consumption and a price.
+        # The rate per kWh is found from the regulation, Elhub and Amperium's own hours (see rates).
+        # If Amperium has used another rate, its figures are kept and the user is told.
+        await self._async_update_elhub_rates(now)
+        spot_hours = {h: p for part in month_prices.values() for h, p in spot_incl_vat(part).items()}
+        from_amperium = amperium_rates(charges, spot_hours, tz)
+        resolved = {
+            month: resolve_rate(month[0], self.elhub_rates, from_amperium.get(month))
+            for month in (month_of(prev_start, tz), month_of(this_start, tz))
+        }
+        rates = {month: r["sats"] for month, r in resolved.items() if r["sats"] is not None}
+        new["norgespris_rate"] = resolved[month_of(this_start, tz)]
+        self._check_norgespris_rate(new["norgespris_rate"])
         for suffix, (start, end) in (
             ("month", (this_start, snapshot_end or hour_now)),
             ("last_month", (prev_start, this_start)),
@@ -446,9 +502,14 @@ class AmperiumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             amperium_np = new.get(f"norgespris_{suffix}")
             if amperium_np is None or end <= start:
                 continue
-            rebuilt_np = norgespris_from_prices(energy, month_prices.get(start), start, end, now, tz)
+            rebuilt_np = norgespris_from_prices(
+                energy, month_prices.get(start), start, end, now, tz, rates=rates
+            )
             new[f"norgespris_{suffix}_amperium"] = amperium_np
-            use = trusted_norgespris(amperium_np, rebuilt_np)
+            use = (
+                not amperium_disagrees(resolved[month_of(start, tz)])
+                and trusted_norgespris(amperium_np, rebuilt_np)
+            )
             new[f"norgespris_{suffix}_source"] = "priser" if use else "amperium"
             if use:
                 new[f"norgespris_{suffix}"] = rebuilt_np[0]

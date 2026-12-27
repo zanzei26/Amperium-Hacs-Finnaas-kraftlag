@@ -4,13 +4,27 @@ Nyeste versjon øverst. Versjonsnummeret står i `custom_components/amperium/man
 
 Om testing: beregningene (`derived.py`, `hourpower.py`) og token-håndteringen (`api.py`) har automatiske tester som kjøres uten Home Assistant (`cd tests && python -m pytest`). Sensorer, oppsettsflyt, varsler og statistikkimport er skrevet mot Home Assistants API, men er ikke kjørt i en ekte Home Assistant av den som har skrevet koden. Meld fra under Issues hvis noe ikke virker.
 
+## 0.18.0
+Integrasjonen finner Norgespris-satsen selv. Fra 1. januar 2027 er den 56,25 øre/kWh inkl. mva (45 øre uten), mot 50 øre i 2026.
+- **Hvorfor:** 0,50 sto fast i koden. Fra nyttår ville Norgespris bygget fra timeprisene vært regnet med feil sats. Sikkerhetsgrensen fra 0.16.3 (det største av 5 kr og 1 %) ville etter hvert ha valgt Amperiums eget tall i stedet, men de første timene i januar kunne vært opptil 5 kr feil, og rettingen av timene rundt klokkeskiftet ville falt bort (regnet, ikke sett).
+- **Nå:** satsen hentes fra tre steder som sammenlignes: forskriften (lagt inn i koden), Elhubs side om Norgespris, og satsen Amperium selv har brukt i timetallene. To som er enige, går foran én som ikke er det. Hver måned får sin egen sats, så desember 2026 regnes med 0,50 også når den leses i januar.
+- **Ny sensor:** «Norgespris-sats» (kr/kWh inkl. mva) med attributtene `aar`, `kilde`, `enige`, `forskrift`, `elhub` og `amperium`.
+- **`hent_periode`:** nytt felt `norgespris_sats`, og to nye advarsler: `norgespris_sats_avviker_hos_amperium` og `norgespris_sats_skifter_i_perioden` (perioden går over et årsskifte, og feltet er da tomt).
+- **Hvis Amperium bruker en annen sats enn den som gjelder:** Amperiums tall beholdes, og du får et varsel under Reparasjoner til satsene er like.
+- **Nytt nettsted:** har du valgt Norgespris, leses den åpne siden `elhub.no/stromkunde/norgespris` ved oppstart og så én gang i uken. Ingenting om deg sendes, men Elhub ser IP-adressen din. Svarer den ikke, fortsetter alt som før med de to andre kildene.
+- **Husk:** Norgespris må bestilles på nytt for 2027, også av dem som hadde det i 2026. Se [Elhub](https://elhub.no/stromkunde/norgespris) for datoer.
+- **Ikke endret:** tallene for 2026, entitets-ID-er og navn. Taket er fortsatt 5 000 kWh i måneden (fritidsbolig har et lavere tak, som ikke er støttet).
+- **Tester:** 41 nye uten Home Assistant (`tests/test_rates.py`) og 7 i Home Assistant (`tests_ha/test_norgespris_rate.py`): lesing av Elhubs side (også tvetydig, omskrevet og nede), satsen regnet ut av Amperiums timer, flertallet mellom kildene, årsskiftet (januar med ny sats, desember med gammel), Amperium på feil sats, og at en feil hos Elhub ikke stopper integrasjonen. Elhubs ekte side er lest 27. desember 2026 og ga 0,50 for 2026 og 0,5625 for 2027. Mutasjonskontroll: 17 endringer i koden, alle feiler testene. Resultat: 416 enhetstester (1 hoppet over uten aio-pika lokalt) og 100 i Home Assistant.
+- **Ikke sett ennå:** en ekte januar. Hva Amperium oppgir i januar før Norgespris for 2027 er bestilt, er ikke kjent.
+
+
 ## 0.17.1
 `til` på alle sensorene som regnes fra månedens øyeblikksbilde, ikke bare seks. Ingen endring i tall, entitets-ID-er eller navn.
 - **Hvorfor:** 0.17.0 viste `til` bare på «Kraft», «Nettleie», «Kraft + Nettleie», «Totalt hittil», «Norgespris» og «Forbruk denne måneden». «Nettleie før straumstøtte denne måneden», «Fast månedspris», kapasitetstallene og flere andre kommer fra samme lesing, men viste ikke hvor langt de gjelder (påpekt da 0.17.0 ble kontrollert).
 - **Nå:** `til` står på forbruk (også dag og natt), Kraft, Nettleie (etter og før støtte), Kraft + Nettleie (etter og før støtte), Straumstøtte, Fast månedspris, Kraftpris og påslag (sum av timene), Mva på Kraft, Norgespris, Støtte, Totalt (hittil, med Norgespris og med straumstøtte), Norgespris sparer, Snittpris, kapasitetsgrunnlag (fra Amperium og beregnet), kapasitetsleddet, «Til neste kapasitetstrinn», terskelen for ny kapasitetstopp og «Spotsnitt denne måneden». De er alle lagt i én liste i koden, så en ny måneds-sensor lett kommer med.
 - **Ikke med:** forrige måned, i dag, i går, HAN, effekt, eksport og «Manglende timer denne måneden» (de dekker ikke samme tidsrom).
 - **Tester:** 2 nye i Home Assistant (`tests_ha/test_month_snapshot.py`): hver sensor i listen har `til` lik slutten på siste hele time, og sensorer utenfor snapshotet har det ikke. Mutasjonskontroll: fire endringer (ingen `til` fra omslaget, Nettleie før støtte og kapasitetstallene tatt ut av listen, en forrige måned-sensor lagt inn); alle feiler testene. Resultat: 376 enhetstester (1 hoppet over uten aio-pika lokalt) og 93 i Home Assistant.
-- **Ikke kontrollert i en ekte Home Assistant etter denne endringen.**
+- **Kontrollert i en ekte Home Assistant 6. november 2026 (én installasjon, Norgespris):** sensorene i listen hadde `til`, sensorene utenfor hadde det ikke, og Kraft, Nettleie, Norgespris, Totalt hittil, forbruk og snittpris var lik `hent_periode` for 1. november til `til`.
 
 
 ## 0.17.0

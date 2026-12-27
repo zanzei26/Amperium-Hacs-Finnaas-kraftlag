@@ -113,6 +113,7 @@ async def _async_handle_period(call: ServiceCall) -> ServiceResponse:
             end,
             tz,
             entry.options.get(CONF_SCHEME),
+            elhub=entry.runtime_data.elhub_rates,
         )
     except AmperiumAuthError as err:
         raise HomeAssistantError(f"Amperium: innloggingen er ikke gyldig ({err})") from err

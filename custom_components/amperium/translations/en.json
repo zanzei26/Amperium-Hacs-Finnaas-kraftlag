@@ -268,6 +268,9 @@
       },
       "spot_avg_last_month": {
         "name": "Spot average last month"
+      },
+      "norgespris_rate": {
+        "name": "Norgespris rate"
       }
     },
     "binary_sensor": {
@@ -310,6 +313,10 @@
     "login_expiring": {
       "title": "Amperium login expires soon",
       "description": "Your Amperium login expires in about {days} days. Log in again with a one-time code before then: open the reconfigure/re-login prompt on the integration under Settings → Devices & services → Amperium."
+    },
+    "norgespris_rate": {
+      "title": "Amperium uses another Norgespris rate",
+      "description": "Norgespris in {year} is {rate} kr/kWh incl. VAT, but the figures from Amperium are worked out with {amperium} kr/kWh. The sensors show the figures from Amperium for as long as this lasts, so Norgespris and Total may differ from the invoice. This notice goes away by itself when the rates are the same."
     }
   },
   "services": {
