@@ -8,4 +8,4 @@ pytest-homeassistant-custom-component==0.13.375
 # during the tests, and habluetooth 10 no longer has it, so every test stops before it starts.
 # Remove this line when a newer pytest-homeassistant-custom-component works with habluetooth 10.
 # (The Monday check in api-drift.yml does not use this file, so it stays red until then.)
-habluetooth<10
+habluetooth<11
