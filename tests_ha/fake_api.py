@@ -93,6 +93,9 @@ class FakeAmperium:
         self.oct_comp_per_kwh: float | None = None
         # The Norgespris rate Amperium works its compensation out with, by the hour's local year.
         self.rate_by_year: dict[int, float] = {2026: 0.50, 2027: 0.5625}
+        # The grid company's rates Amperium uses for this month (a grid_tariff.Tariff); None gives the
+        # fixed figures below, which are nobody's rates.
+        self.grid_tariff: Any = None
         # What Elhub's page says, and how many times it has been read.
         self.elhub_rates: dict[int, float] = {}
         self.elhub_reads = 0
@@ -260,7 +263,8 @@ class FakeAmperium:
         hours = [h for h in hours_between(start, end)
                  if h not in self.missing_hours and h < NOW.replace(minute=0, second=0)]
         energy = sum(self.oct_amount(h) for h in hours)
-        grid_after = 120.0
+        grid_rent, tiers = self._grid_rent(hours)
+        grid_after = grid_rent["totalAmount"]
         rows = []
         counted = 0.0
         for h in hours:
@@ -280,18 +284,39 @@ class FakeAmperium:
         return {
             "energy": rows,
             "totalAmount": energy + self.oct_fixed + grid_after - self.oct_total_deficit,
-            "gridRent": {
-                "totalAmount": grid_after, "compensationAmount": 40.0,
+            "gridRent": grid_rent,
+            "fixedCharges": {"totalAmount": self.oct_fixed},
+            "capacityChargeIntervals": tiers,
+        }
+
+    def _grid_rent(self, hours: list[dt.datetime]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """This month's grid rent and the table of tiers."""
+        if self.grid_tariff is None:
+            return {
+                "totalAmount": 120.0, "compensationAmount": 40.0,
                 "capacityChargeAveragePower": 6.5,
                 "capacityInterval": {"powerMin": 5, "powerMax": 10, "amount": 400},
                 "importedEnergyDay": 50.0, "importedEnergyNight": 22.0,
                 "energyChargeDayAmount": 22.0, "energyChargeNightAmount": 8.0,
                 "electricityFeeAmount": 6.4, "enovaFeeAmount": 0.9,
                 "membershipDiscountAmount": 0.0, "salesTaxAmount": 10.0,
-            },
-            "fixedCharges": {"totalAmount": self.oct_fixed},
-            "capacityChargeIntervals": _CAPACITY_TIERS,
+            }, _CAPACITY_TIERS
+        rates = self.grid_tariff
+        day = sum(self.oct_hourly_kwh for h in hours if 6 <= h.astimezone(OSLO).hour < 22)
+        night = len(hours) * self.oct_hourly_kwh - day
+        parts = {
+            "energyChargeDayAmount": rates.day * day, "energyChargeNightAmount": rates.night * night,
+            "electricityFeeAmount": rates.electricity_fee * (day + night),
+            "enovaFeeAmount": rates.enova * (day + night),
         }
+        capacity = dict(rates.capacity)[5]
+        before = sum(parts.values()) + capacity
+        return {
+            "totalAmount": before - 40.0, "compensationAmount": 40.0, "capacityChargeAveragePower": 6.5,
+            "capacityInterval": {"powerMin": 5, "powerMax": 10, "amount": capacity},
+            "importedEnergyDay": day, "importedEnergyNight": night, "membershipDiscountAmount": 0.0,
+            "salesTaxAmount": before * 0.2, **parts,
+        }, [{"powerMin": kw, "powerMax": None, "amount": kr} for kw, kr in rates.capacity]
 
 
 _CAPACITY_TIERS = [

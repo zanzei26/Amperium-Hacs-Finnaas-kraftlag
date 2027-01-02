@@ -19,13 +19,13 @@ from .charges import (
     async_uncapped_hourly_charges,
 )
 from .derived import summarise_period
+from .grid_tariff import correct_charges
 from .rates import amperium_disagrees, amperium_rates, months_between, resolve_rate
 from .spot import (
     kraft_from_prices,
-    norgespris_from_prices,
+    norgespris_to_use,
     period_price_fields,
     spot_incl_vat,
-    trusted_norgespris,
 )
 
 
@@ -47,7 +47,8 @@ async def async_period_summary(
     """
     now = now or dt.datetime.now(dt.timezone.utc)
     energy = await client.async_get_energy(site_id, start, end)
-    charges = await client.async_get_charges(site_id, start, end)
+    # The grid rent at the rates that apply, when Amperium still uses last year's (see grid_tariff).
+    charges = correct_charges(await client.async_get_charges(site_id, start, end), start, end, tz)
     hourly = await async_uncapped_hourly_charges(client, site_id, start, end, energy, charges, now)
     # The ceiling counts from the 1st: add what the month had used before the period began.
     before = await async_month_energy_before(client, site_id, start, tz)
@@ -77,10 +78,10 @@ async def async_period_summary(
         month: resolve_rate(month[0], elhub, from_amperium.get(month))
         for month in months_between(start, end, tz)
     }
-    rates = {month: r["sats"] for month, r in resolved.items() if r["sats"] is not None}
-    np_rebuilt = norgespris_from_prices(before + energy, prices, start, end, now, tz, rates=rates)
-    other_rate = any(amperium_disagrees(r) for r in resolved.values())
-    np_use = np_rebuilt if not other_rate and trusted_norgespris(np_amperium, np_rebuilt) else None
+    np_rebuilt, use, np_corrected = norgespris_to_use(
+        np_amperium, before + energy, prices, start, end, now, tz, resolved
+    )
+    np_use = np_rebuilt if use else None
     np_diff = None if np_rebuilt is None or np_amperium is None else np_amperium - np_rebuilt[0]
     if rebuilt is not None or np_use is not None:
         result = summarise_period(
@@ -96,15 +97,26 @@ async def async_period_summary(
         fields["norgespris_avvik_fra_priser"] = round(np_diff, 2)
         if np_use is None:
             warnings.append("norgespris_avviker_fra_priser")      # too far apart: Amperium's is kept
+        elif np_corrected:
+            warnings.append("norgespris_rettet_til_riktig_sats")
         elif abs(np_diff) > 1.0:
             warnings.append("norgespris_fra_priser_brukt")
-    if other_rate:
+    if any(amperium_disagrees(r) for r in resolved.values()):
         warnings.append("norgespris_sats_avviker_hos_amperium")
     # One rate for the whole period, or None: with two (over New Year) one number would be wrong.
     used = {r["sats"] for r in resolved.values()}
     if len(used) > 1:
         warnings.append("norgespris_sats_skifter_i_perioden")
     fields["norgespris_sats"] = used.pop() if len(used) == 1 else None
+    check = (charges or {}).get("grid_check") or {}
+    given = check.get("fra_amperium")
+    fields["nettleie_kilde"] = check.get("kilde", "amperium")
+    fields["nettleie_satser"] = check.get("satser")
+    fields["grid_before_support_amperium"] = None if given is None else round(given, 2)
+    if check.get("satser") == "rettet":
+        warnings.append("nettleie_rettet_til_riktige_satser")
+    if check.get("over_arsskifte"):
+        warnings.append("nettleie_satser_skifter_i_perioden")
     result.update(fields)
     result["warnings"] = [*result["warnings"], *warnings]
     result["scheme"] = scheme

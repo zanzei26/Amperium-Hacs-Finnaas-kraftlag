@@ -317,6 +317,14 @@
     "norgespris_rate": {
       "title": "Amperium regner med en annen Norgespris-sats",
       "description": "Norgespris i {year} er {rate} kr/kWh inkl. mva, men Amperiums tall er regnet med {amperium} kr/kWh. Sensorene viser Amperiums tall så lenge dette varer, så Norgespris og Totalt kan avvike fra fakturaen. Varselet forsvinner av seg selv når satsene er like."
+    },
+    "norgespris_rate_corrected": {
+      "title": "Amperium regner med en gammel Norgespris-sats",
+      "description": "Norgespris i {year} er {rate} kr/kWh inkl. mva, men Amperiums tall er regnet med {amperium} kr/kWh. Integrasjonen har regnet Norgespris og Totalt på nytt med riktig sats, så de er ulike det Amperium-appen viser. Amperiums eget tall står i attributtet fra_amperium. Varselet forsvinner av seg selv når Amperium bruker riktig sats."
+    },
+    "grid_tariff": {
+      "title": "Amperium regner nettleien med gamle satser",
+      "description": "Nettleien fra Amperium er regnet med satsene for {amperium_year}. Integrasjonen har regnet den på nytt med satsene til Bømlo Kraftnett for {year}, så Nettleie og Totalt er ulike det Amperium-appen viser. Amperiums eget tall står i attributtet fra_amperium på «Nettleie før straumstøtte». Kontroller mot fakturaen når den kommer. Varselet forsvinner av seg selv når Amperium bruker riktige satser."
     }
   },
   "services": {

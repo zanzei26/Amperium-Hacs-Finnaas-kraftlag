@@ -210,12 +210,59 @@ def test_the_period_says_which_rate_it_used():
     assert not any("sats" in w for w in out["warnings"])
 
 
-def test_amperium_on_last_years_rate_is_told_and_its_figure_is_kept_even_when_the_difference_is_small():
-    out = run_period(0.50)                                                    # 48 kWh x 6.25 øre = 3.00 kr
+@pytest.mark.parametrize("elhub", [None, {2027: 0.5625}])
+def test_amperium_on_last_years_rate_is_told_and_worked_out_again_with_the_right_one(elhub):
+    out = run_period(0.50, elhub=elhub)                                       # 48 kWh x 6.25 øre = 3.00 kr
     assert "norgespris_sats_avviker_hos_amperium" in out["warnings"]
-    assert out["norgespris_sats"] == 0.5625 and out["norgespris_kilde"] == "amperium"
-    assert out["norgespris_compensation"] == pytest.approx(48 * (1.25 - 0.50), abs=0.005)
+    assert "norgespris_rettet_til_riktig_sats" in out["warnings"]
+    assert "norgespris_avviker_fra_priser" not in out["warnings"]
+    assert out["norgespris_sats"] == 0.5625 and out["norgespris_kilde"] == "priser"
+    assert out["norgespris_compensation"] == pytest.approx(48 * (1.25 - 0.5625), abs=0.005)
+    assert out["norgespris_compensation_amperium"] == pytest.approx(48 * (1.25 - 0.50), abs=0.005)
     assert out["norgespris_avvik_fra_priser"] == pytest.approx(3.00, abs=0.005)
+    assert out["house_cost_norgespris"] == pytest.approx(
+        out["energy_gross"] + out["grid_before_support"] - 48 * (1.25 - 0.5625), abs=0.01)
+
+
+def test_one_rate_against_another_keeps_amperiums_figure():
+    """Not last year's rate, and no Elhub to ask: nobody can say who is right."""
+    out = run_period(0.60)
+    assert out["norgespris_kilde"] == "amperium"
+    assert out["norgespris_compensation"] == pytest.approx(48 * (1.25 - 0.60), abs=0.005)
+    assert "norgespris_sats_avviker_hos_amperium" in out["warnings"]
+    assert "norgespris_rettet_til_riktig_sats" not in out["warnings"]
+
+
+@pytest.mark.parametrize(("year", "law", "elhub", "amperium", "outdated"), [
+    (2027, 0.5625, 0.5625, 0.50, True),        # both say the same, and not what Amperium says
+    (2027, 0.5625, 0.5625, 0.41, True),
+    (2027, 0.5625, None, 0.50, True),          # last year's rate
+    (2027, 0.5625, None, 0.60, False),         # one against one
+    (2027, 0.5625, 0.60, 0.50, False),         # the two do not agree with each other
+    (2028, None, 0.60, 0.5625, True),          # a year this version does not know, Amperium on last year's
+    (2028, None, 0.60, 0.50, False),
+    (2027, 0.5625, 0.5625, 0.5625, False),
+    (2027, 0.5625, 0.5625, None, False),
+])
+def test_when_amperiums_rate_is_sure_to_be_outdated(year, law, elhub, amperium, outdated):
+    resolved = rates.resolve_rate(year, {} if elhub is None else {year: elhub}, amperium,
+                                  {} if law is None else {year: law})
+    assert rates.amperium_is_outdated(resolved) is outdated
+
+
+def test_a_difference_that_the_rate_does_not_explain_keeps_amperiums_figure():
+    """The prices must give Amperium's own figure with Amperium's own rate before it is replaced."""
+    start, count = NEW_YEAR, 24
+    end, now = start + count * HOUR, start + 100 * HOUR
+    resolved = {(2027, 1): rates.resolve_rate(2027, {2027: 0.5625}, 0.50)}
+    args = (consumption(count, start), price_rows(count, start), start, end, now, OSLO, resolved)
+    right = 48 * (1.25 - 0.50)
+    rebuilt, use, corrected = spot.norgespris_to_use(right, *args)
+    assert (use, corrected) == (True, True) and rebuilt[0] == pytest.approx(48 * (1.25 - 0.5625))
+    assert spot.norgespris_to_use(right - 9.0, *args)[1:] == (False, False)
+    assert spot.norgespris_to_use(None, *args)[1:] == (False, False)
+    without_prices = (args[0], None, *args[2:])
+    assert spot.norgespris_to_use(right, *without_prices) == (None, False, False)
 
 
 def test_a_new_rate_from_elhub_is_used_when_amperium_agrees():

@@ -13,7 +13,13 @@ from typing import Any
 
 from .charges import NORGESPRIS_CAP_KWH, cap_shares
 from .derived import _parse_iso, complete_hours, vat_with_fixed_price
-from .rates import REGULATION_RATES, Month, month_of
+from .rates import (
+    REGULATION_RATES,
+    Month,
+    amperium_disagrees,
+    amperium_is_outdated,
+    month_of,
+)
 
 MAX_LISTED_HOURS = 48
 # A Norgespris rebuilt from the prices that is further from Amperium's than this (kr, or this share
@@ -243,6 +249,35 @@ def trusted_norgespris(amperium: float | None, rebuilt: tuple[float, float] | No
         return False
     margin = max(NORGESPRIS_TOLERANCE_KR, NORGESPRIS_TOLERANCE_SHARE * abs(amperium))
     return abs(rebuilt[0] - amperium) <= margin
+
+
+def norgespris_to_use(
+    amperium: float | None,
+    energy: list[dict[str, Any]],
+    prices: list[dict[str, Any]] | None,
+    start: dt.datetime,
+    end: dt.datetime,
+    now: dt.datetime,
+    tz: dt.tzinfo,
+    resolved: Mapping[Month, Mapping[str, Any]],
+) -> tuple[tuple[float, float] | None, bool, bool]:
+    """``(rebuilt, use it, corrected)``: the compensation from the prices, and whether it replaces Amperium's.
+
+    ``resolved`` is ``rates.resolve_rate`` for every month of the period. Normally the rebuilt figure
+    has to be close to Amperium's own. When Amperium has used an outdated rate they are meant to
+    differ; then the prices must give Amperium's figure with *Amperium's* rate, which shows that the
+    rate is the only thing that is wrong, and the figure with the right rate is used (``corrected``).
+    """
+    rates = {month: r["sats"] for month, r in resolved.items() if r["sats"] is not None}
+    rebuilt = norgespris_from_prices(energy, prices, start, end, now, tz, rates=rates)
+    other = {month: r["amperium"] for month, r in resolved.items() if amperium_disagrees(r)}
+    if not other:
+        return rebuilt, trusted_norgespris(amperium, rebuilt), False
+    if rebuilt is None or not all(amperium_is_outdated(resolved[month]) for month in other):
+        return rebuilt, False, False
+    as_amperium = norgespris_from_prices(energy, prices, start, end, now, tz, rates={**rates, **other})
+    corrected = trusted_norgespris(amperium, as_amperium)
+    return rebuilt, corrected, corrected
 
 
 def period_price_fields(

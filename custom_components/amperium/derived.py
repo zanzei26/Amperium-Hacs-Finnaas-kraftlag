@@ -410,6 +410,8 @@ def summarise_grid(
         },
     }
     out.update(_capacity_tier(grid, resp.get("capacity_intervals") or [], suffix))
+    # Whether the rates were the right ones, and Amperium's own figure (see grid_tariff).
+    out[f"grid_check{suffix}"] = resp.get("grid_check")
     out[f"grid_energy_day_kwh{suffix}"] = grid.get("energy_day_kwh")
     out[f"grid_energy_night_kwh{suffix}"] = grid.get("energy_night_kwh")
     if suffix == "_last_month":
