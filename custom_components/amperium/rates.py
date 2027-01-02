@@ -9,7 +9,8 @@ incl. 25 % VAT):
 3. ``amperium``: the rate Amperium has used, worked out from its own hourly figures:
    (spot incl. VAT) - (compensation / kWh).
 
-Two that agree beat one that does not. It is done month by month, so a rate that changes during a
+Two that agree beat one that does not, and an Amperium that is still on last year's rate is corrected
+(see ``amperium_is_outdated``). It is done month by month, so a rate that changes during a
 year does not disappear among the hours from before the change. No Home Assistant is needed, so it can be tested on its own.
 """
 from __future__ import annotations
@@ -197,3 +198,20 @@ def resolve_rate(
 def amperium_disagrees(resolved: Mapping[str, Any]) -> bool:
     """Has Amperium worked out its compensation with another rate than the one that applies?"""
     return resolved.get("amperium") is not None and not same_rate(resolved["amperium"], resolved["sats"])
+
+
+def amperium_is_outdated(
+    resolved: Mapping[str, Any], regulation: Mapping[int, float] = REGULATION_RATES
+) -> bool:
+    """Is it sure enough that Amperium's rate is the wrong one to work the compensation out again?
+
+    Yes when the regulation and Elhub agree with each other and not with Amperium, or when only one of
+    them is known and Amperium's rate is exactly last year's. Otherwise it is one against one, and
+    Amperium's own figure is kept.
+    """
+    if not amperium_disagrees(resolved):
+        return False
+    law, elhub = resolved.get("forskrift"), resolved.get("elhub")
+    if law is not None and elhub is not None:
+        return same_rate(law, elhub)
+    return same_rate(resolved["amperium"], regulation.get(resolved["aar"] - 1))

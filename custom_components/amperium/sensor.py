@@ -983,10 +983,17 @@ class AmperiumSensor(CoordinatorEntity[AmperiumCoordinator], SensorEntity):
                 "kilde": data.get("kraft_last_month_source"),
                 "fra_amperium": _round(data.get("kraft_last_month_amperium"), 2),
             }
-        if key == "grid_gross_month":
-            return data.get("grid_breakdown")
-        if key == "grid_gross_last_month":
-            return data.get("grid_breakdown_last_month")
+        if key in ("grid_gross_month", "grid_gross_last_month"):
+            suffix = "" if key == "grid_gross_month" else "_last_month"
+            breakdown, check = data.get(f"grid_breakdown{suffix}"), data.get(f"grid_check{suffix}")
+            if breakdown is None or check is None:
+                return breakdown
+            return {
+                **breakdown,
+                "kilde": check["kilde"],
+                "satser": check["satser"],
+                "fra_amperium": _round(check["fra_amperium"], 2),
+            }
         if key == "capacity_avg_kw":
             return data.get("capacity_details")
         if key == "capacity_calc_kw":

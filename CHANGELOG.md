@@ -4,6 +4,20 @@ Nyeste versjon øverst. Versjonsnummeret står i `custom_components/amperium/man
 
 Om testing: beregningene (`derived.py`, `hourpower.py`) og token-håndteringen (`api.py`) har automatiske tester som kjøres uten Home Assistant (`cd tests && python -m pytest`). Sensorer, oppsettsflyt, varsler og statistikkimport er skrevet mot Home Assistants API, men er ikke kjørt i en ekte Home Assistant av den som har skrevet koden. Meld fra under Issues hvis noe ikke virker.
 
+## 0.19.0
+Nettleie og Norgespris regnes med riktige satser også når Amperium fortsatt bruker fjorårets.
+- **Hvorfor:** 2. januar 2027 regnet Amperium fortsatt med satsene for 2026, både for nettleien og for Norgespris (sett i én installasjon). «Nettleie», «Kapasitetsledd», «Totalt» og «Snittpris» ble da feil, og 0.18.0 sa bare fra om Norgespris.
+- **Nettleie:** satsene til Bømlo Kraftnett for privatkunder i 2026 og 2027 ligger nå i integrasjonen. Bruker Amperium beviselig fjorårets satser, regnes nettleien på nytt med årets, for denne og forrige måned og i `hent_periode`. Se «Nettleie-satsene» i README.
+- **Norgespris:** har Amperium brukt en gammel sats, regnes Norgespris på nytt med riktig sats når det er sikkert hvilken som er riktig. Før ble Amperiums tall beholdt.
+- **Amperiums eget tall er fortsatt synlig:** attributtet `fra_amperium` på «Nettleie før straumstøtte» og «Norgespris», og feltene `grid_before_support_amperium` og `norgespris_compensation_amperium` i `hent_periode`.
+- **Varsler:** ett under Reparasjoner for gamle nettleiesatser, og teksten om Norgespris sier nå om tallet er rettet. Begge forsvinner når Amperium bruker riktige satser.
+- **`hent_periode`:** nye felt `nettleie_kilde`, `nettleie_satser` og `grid_before_support_amperium`. Nye advarsler: `nettleie_rettet_til_riktige_satser`, `nettleie_satser_skifter_i_perioden` (perioden går over et årsskifte, og ingenting rettes) og `norgespris_rettet_til_riktig_sats`.
+- **Rettes ikke:** satser som ikke kjennes igjen (annet nettselskap, bedrift, ukjent endring). Da vises Amperiums tall som før.
+- **Ikke endret:** tallene for 2026, entitets-ID-er og navn. Kraft, straumstøtte og timestatistikken i Energidashbordet er ikke berørt.
+- **Merk:** tallene blir ulike det Amperium-appen viser så lenge appen bruker gamle satser.
+- **Tester:** 55 nye uten Home Assistant og 5 i Home Assistant. Mutasjonskontroll: 18 endringer i koden, alle feiler testene. Resultat: 471 enhetstester (1 hoppet over uten aio-pika lokalt) og 105 i Home Assistant.
+- **Ikke kontrollert ennå:** en faktura for 2027. Nattsatsen bygger på at Enova-avgiften også gjelder om natten (tariffarkets sum for natt er uten den).
+
 ## 0.18.0
 Integrasjonen finner Norgespris-satsen selv. Fra 1. januar 2027 er den 56,25 øre/kWh inkl. mva (45 øre uten), mot 50 øre i 2026.
 - **Hvorfor:** 0,50 sto fast i koden. Fra nyttår ville Norgespris bygget fra timeprisene vært regnet med feil sats. Sikkerhetsgrensen fra 0.16.3 (det største av 5 kr og 1 %) ville etter hvert ha valgt Amperiums eget tall i stedet, men de første timene i januar kunne vært opptil 5 kr feil, og rettingen av timene rundt klokkeskiftet ville falt bort (regnet, ikke sett).

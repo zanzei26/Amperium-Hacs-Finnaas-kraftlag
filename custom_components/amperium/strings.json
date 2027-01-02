@@ -317,6 +317,14 @@
     "norgespris_rate": {
       "title": "Amperium uses another Norgespris rate",
       "description": "Norgespris in {year} is {rate} kr/kWh incl. VAT, but the figures from Amperium are worked out with {amperium} kr/kWh. The sensors show the figures from Amperium for as long as this lasts, so Norgespris and Total may differ from the invoice. This notice goes away by itself when the rates are the same."
+    },
+    "norgespris_rate_corrected": {
+      "title": "Amperium uses an old Norgespris rate",
+      "description": "Norgespris in {year} is {rate} kr/kWh incl. VAT, but the figures from Amperium are worked out with {amperium} kr/kWh. The integration has worked out Norgespris and Total again with the right rate, so they differ from what the Amperium app shows. Amperium's own figure is in the attribute fra_amperium. This notice goes away by itself when Amperium uses the right rate."
+    },
+    "grid_tariff": {
+      "title": "Amperium works out the grid rent with old rates",
+      "description": "The grid rent from Amperium is worked out with the rates for {amperium_year}. The integration has worked it out again with the rates of Bømlo Kraftnett for {year}, so Nettleie and Total differ from what the Amperium app shows. Amperium's own figure is in the attribute fra_amperium on the sensor for the grid rent before support. Check the invoice when it arrives. This notice goes away by itself when Amperium uses the right rates."
     }
   },
   "services": {

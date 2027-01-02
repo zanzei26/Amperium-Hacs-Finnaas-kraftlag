@@ -241,7 +241,7 @@ data:
 | `elhub` | [Elhubs side om Norgespris](https://elhub.no/stromkunde/norgespris). Elhub tar imot bestillingene. Siden leses ved oppstart og én gang i uken, og bare hvis du har valgt Norgespris. Slik kan satsen for et nytt år komme uten en ny versjon |
 | `amperium` | Satsen Amperium selv har brukt, regnet ut av timetallene: spot inkl. mva − kompensasjon per kWh. Krever minst 6 timer i måneden som er enige |
 
-To kilder som er enige, går foran én som ikke er det. Er ingen enige, brukes den første i tabellen som har en sats. «Norgespris-sats» viser satsen, med `kilde`, `enige` og hva hver kilde sier som attributter. Hver måned får sin egen sats, så desember regnes med den gamle og januar med den nye. Har Amperium brukt en annen sats enn den som gjelder, **beholdes Amperiums tall**, `hent_periode` varsler med `norgespris_sats_avviker_hos_amperium`, og et varsel kommer under Reparasjoner til satsene er like. I `hent_periode` er `norgespris_sats` satsen for perioden. Den er tom når perioden har to satser (over et årsskifte), og da står `norgespris_sats_skifter_i_perioden` i `warnings`. Er Elhub nede eller teksten skrevet om, brukes de to andre.
+To kilder som er enige, går foran én som ikke er det. Er ingen enige, brukes den første i tabellen som har en sats. «Norgespris-sats» viser satsen, med `kilde`, `enige` og hva hver kilde sier som attributter. Hver måned får sin egen sats, så desember regnes med den gamle og januar med den nye. Har Amperium brukt en annen sats enn den som gjelder, varsler `hent_periode` med `norgespris_sats_avviker_hos_amperium`, og et varsel kommer under Reparasjoner til satsene er like. **Fra 0.19.0 regnes Norgespris da på nytt med riktig sats** når det er sikkert hvilken som er riktig: forskriften og Elhub er enige, eller bare én av dem er kjent og Amperium bruker nøyaktig fjorårets sats. I tillegg må timeprisene gi Amperiums eget tall når de regnes med Amperiums sats, slik at satsen er det eneste som er galt. Da står `norgespris_rettet_til_riktig_sats` i `warnings`, `kilde` er `priser`, og Amperiums tall ligger i `fra_amperium`. I alle andre tilfeller beholdes Amperiums tall, og varselet sier det. I `hent_periode` er `norgespris_sats` satsen for perioden. Den er tom når perioden har to satser (over et årsskifte), og da står `norgespris_sats_skifter_i_perioden` i `warnings`. Er Elhub nede eller teksten skrevet om, brukes de to andre.
 
 Regneeksempel (oppdiktede tall, satsen for 2026): en måned på 5 600 kWh med spot 1,80 kr/kWh inkl. mva, påslag 0,049 og fast månedspris 25 kr. Kraft = 5 600 × (1,80 + 0,049) + 25 = 10 379,40. Norgespris = 5 000 × (1,80 − 0,50) = 6 500,00; de siste 600 kWh får ingen. Kraft − Norgespris = 3 879,40, eller 0,6927 kr/kWh. Kontroll: 5 000 × 0,549 + 600 × 1,849 + 25 = 3 879,40. I virkeligheten har de siste 600 kWh sin egen snittpris (`spotsnitt_over_tak`).
 
@@ -285,24 +285,45 @@ Prisene hentes fra Amperiums prisliste (den samme som gir timeprisene på «Spot
 
 **Ikke kontrollert i en ekte Home Assistant ennå:** sensorene, feltene og advarslene er testet i de automatiske testene med oppdiktede tall (blant annet hele døgn med 25 og 23 timer), men ikke mot en ekte konto. Sammenlign «Spotsnitt forrige måned» med fakturaens «Kraftpris» delt på kWh og `kraft_avvik_fra_priser` med fakturaen før du stoler på dem.
 
+### Nettleie-satsene (fra 0.19.0)
+
+Amperium regner nettleien med sin egen tabell, og den blir ikke alltid byttet i tide. 2. januar 2027 regnet Amperium fortsatt med satsene for 2026 (sett i én installasjon). Derfor har integrasjonen satsene til Bømlo Kraftnett for privatkunder innebygd, og regner nettleien på nytt når Amperium beviselig bruker **fjorårets** satser. Alle er inkl. 25 % mva:
+
+| øre/kWh | 2026 | 2027 |
+|---|---|---|
+| Energiledd dag (kl. 06–22) | 44,375 | 38,25 |
+| Energiledd natt (kl. 22–06) | 37,5 | 32,375 |
+| Elavgift | 8,913 | 9,15 |
+| Enova-avgift | 1,25 | 1,25 |
+
+Kapasitetsleddet står i tabellen under «Kapasitetsledd».
+
+- **Hva som rettes:** «Nettleie» (før og etter straumstøtte), «Kapasitetsledd», trinntabellen, mva på nettleien, «Kraft + Nettleie», «Totalt» og «Snittpris», for denne og forrige måned, og det samme i `hent_periode`. Kraft og straumstøtte avhenger ikke av nettleiesatsene og endres ikke.
+- **Når det rettes:** bare når hver del av Amperiums svar (dag, natt, elavgift, Enova og alle kapasitetstrinnene) er gjenkjent som årets eller fjorårets sats, og delene summerer til Amperiums egen sum. Har du et annet nettselskap, bedriftsavtale eller en sats som ikke står i tabellen, vises Amperiums tall uendret.
+- **Slik ser du det:** «Nettleie før straumstøtte» (denne og forrige måned) har attributtene `kilde` (`satser` eller `amperium`), `satser` (`rettet`, `like`, `ukjent`, eller tom når året ikke har noen tabell) og `fra_amperium`, som er Amperiums eget tall. Et varsel ligger under Reparasjoner så lenge Amperium bruker gamle satser, og forsvinner av seg selv. Da brukes Amperiums tall igjen, og summen endrer seg ikke.
+- **I `hent_periode`:** feltene `nettleie_kilde`, `nettleie_satser` og `grid_before_support_amperium`, og advarselen `nettleie_rettet_til_riktige_satser`. Går perioden over et årsskifte, kan ikke summen fra Amperium deles mellom to sett satser. Da rettes ingenting, og `nettleie_satser_skifter_i_perioden` står i `warnings`. Hent hvert år for seg.
+- **Tallene er ulike Amperium-appen** så lenge appen bruker gamle satser. Fakturaen er fasit.
+- **Ikke kontrollert ennå:** en faktura for 2027. Tariffarket for 2027 oppgir 41,525 øre som sum for natt, og det er uten Enova-avgiften på 1,25 øre, som er med i summen for dag. Integrasjonen regner Enova også om natten, slik Amperium gjør.
+- **Vedlikehold:** satsene ligger i `custom_components/amperium/grid_tariff.py` og må legges inn for hvert nytt år. Mangler året, brukes Amperiums tall. En endring midt i året (for eksempel av elavgiften) er ikke støttet.
+
 ### Kapasitetsledd
 
-Slik beregnes det hos Finnås Kraftlag (tariffark gjeldende fra 1.1.2026, privatkunder): **trinnet bestemmes av snittet av de tre høyeste timeforbrukene i tre ulike døgn** i måneden du faktureres for. Hvis snittet blir 6,5 kW, havner du i trinn 5–10 kW og betaler 400 kr for måneden. Beløpene er **inkludert mva**.
+Slik beregnes det hos Finnås Kraftlag (tariffark fra Bømlo Kraftnett, privatkunder): **trinnet bestemmes av snittet av de tre høyeste timeforbrukene i tre ulike døgn** i måneden du faktureres for. Hvis snittet blir 6,5 kW, havner du i trinn 5–10 kW og betaler 515 kr for måneden i 2027 (400 kr i 2026). Beløpene er **inkludert mva**.
 
-| Trinn | kr/mnd |
-|---|---|
-| 0–2 kW | 210 |
-| 2–5 kW | 300 |
-| 5–10 kW | 400 |
-| 10–15 kW | 525 |
-| 15–20 kW | 700 |
-| 20–25 kW | 875 |
-| 25–50 kW | 2000 |
-| 50–75 kW | 3000 |
-| 75–100 kW | 4000 |
-| over 100 kW | 5000 |
+| Trinn | kr/mnd 2026 | kr/mnd 2027 |
+|---|---|---|
+| 0–2 kW | 210 | 230 |
+| 2–5 kW | 300 | 360 |
+| 5–10 kW | 400 | 515 |
+| 10–15 kW | 525 | 750 |
+| 15–20 kW | 700 | 980 |
+| 20–25 kW | 875 | 1250 |
+| 25–50 kW | 2000 | 2000 |
+| 50–75 kW | 3000 | 3250 |
+| 75–100 kW | 4000 | 4375 |
+| over 100 kW | 5000 | 6250 |
 
-Tabellen er den samme som Amperium selv leverer, og integrasjonen leser trinnene derfra. Du får:
+Integrasjonen leser trinnene fra Amperium. Kolonnen for 2026 er den samme som Amperium leverer; bruker Amperium fjorårets beløp, byttes de ut (se «Nettleie-satsene»). Du får:
 
 - **Kapasitetsgrunnlag denne måneden** (kW), **kapasitetsleddet** (kr) og **kW til neste trinn**, alle fra Amperium. Samme tall for forrige måned. Hele trinntabellen ligger som attributt.
 - **Kapasitetsgrunnlag (beregnet, tre høyeste døgn):** Integrasjonen finner høyeste time hvert døgn (lokal tid) i denne måneden, tar de tre høyeste døgntoppene og regner snittet. Attributtet `peaks` viser de tre timene (dato, time og kW), og `difference_kw` viser avviket fra Amperiums eget tall. Amperiums tall er fasit. Den beregnede verdien brukes til å se hvilke timer som er toppene.

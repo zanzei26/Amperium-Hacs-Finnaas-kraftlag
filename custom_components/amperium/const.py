@@ -34,6 +34,10 @@ REAUTH_WARN_DAYS = 30
 ISSUE_LOGIN_EXPIRING = "login_expiring"
 # ... and this one while Amperium works out Norgespris with another rate than the one that applies.
 ISSUE_NORGESPRIS_RATE = "norgespris_rate"
+# The same notice when the figures have been worked out again with the right rate.
+ISSUE_NORGESPRIS_RATE_CORRECTED = "norgespris_rate_corrected"
+# Shown while Amperium works out the grid rent with last year's rates (the figures are worked out again).
+ISSUE_GRID_TARIFF = "grid_tariff"
 CONF_SITE_ID = "site_id"
 CONF_SITE_NAME = "site_name"
 
